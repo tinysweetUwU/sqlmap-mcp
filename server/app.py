@@ -11,12 +11,20 @@ Tool groups:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 import platform
 import re
 import sys
+from functools import wraps
 from importlib import metadata
 from pathlib import Path
+
+# Keep FastMCP startup quiet and offline: banner rendering and the update
+# check run on the event loop and can add noise or a network stall on stdio.
+os.environ.setdefault("FASTMCP_SHOW_CLI_BANNER", "false")
+os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -32,11 +40,30 @@ mcp = FastMCP(
         "Use sqlmap_set_target once, then call scan/enumeration tools; every call "
         "reuses the per-target sqlmap session. Destructive capabilities (OS commands, "
         "file/registry writes, UDFs, full dumps) are off unless explicitly enabled by "
-        "environment variables. Only test systems you are authorized to test."
+        "environment variables (SQLMAP_OPEN_MODE=true unlocks all of them for "
+        "authorized targets). Only test systems you are authorized to test."
     ),
 )
 ctx = workflow.ExecutionContext(SETTINGS)
 runner = ctx.runner
+
+
+def mcp_tool(fn):
+    """Register a sync tool while executing it off the MCP event loop.
+
+    FastMCP invokes synchronous tool functions inline on the asyncio loop; a
+    blocking sqlmap subprocess would then freeze every stdio response and the
+    client reports a timeout/hang. The wrapper runs the original function in a
+    worker thread; ``functools.wraps`` preserves the signature/JSON schema that
+    clients use to build arguments.
+    """
+
+    @mcp.tool()
+    @wraps(fn)
+    async def _tool(**kwargs):
+        return await asyncio.to_thread(fn, **kwargs)
+
+    return _tool
 
 
 # ---------------------------------------------------------------------------
@@ -62,7 +89,7 @@ def _run_basic(flags: list[str], *, action: str, emit_report: bool = True,
 # ---------------------------------------------------------------------------
 # 1. target state
 # ---------------------------------------------------------------------------
-@mcp.tool()
+@mcp_tool
 def sqlmap_set_target(
     url: str | None = None,
     data: str | None = None,
@@ -130,13 +157,13 @@ def sqlmap_set_target(
     }
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_get_target() -> dict:
     """Return the currently stored target specification (credentials masked)."""
     return _masked_spec(workflow.get_target())
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_clear_target() -> dict:
     """Remove the stored target specification."""
     workflow.clear_target()
@@ -146,7 +173,7 @@ def sqlmap_clear_target() -> dict:
 # ---------------------------------------------------------------------------
 # 2. recon / environment
 # ---------------------------------------------------------------------------
-@mcp.tool()
+@mcp_tool
 def sqlmap_info() -> dict:
     """Server configuration, guard status and resolved sqlmap location."""
     return {
@@ -156,6 +183,7 @@ def sqlmap_info() -> dict:
         "output_dir": str(SETTINGS.output_dir),
         "reports_dir": str(SETTINGS.reports_dir),
         "guards": {
+            "open_mode": SETTINGS.open_mode,
             "enforce_allowlist": SETTINGS.enforce_allowlist,
             "allowed_targets": list(SETTINGS.allowed_targets),
             "enable_os_cmd": SETTINGS.enable_os_cmd,
@@ -175,7 +203,7 @@ def sqlmap_info() -> dict:
     }
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_version() -> dict:
     """Print the underlying sqlmap version string."""
     try:
@@ -185,7 +213,7 @@ def sqlmap_version() -> dict:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_list_tampers() -> dict:
     """List every available sqlmap tamper script with its description."""
     try:
@@ -201,7 +229,7 @@ def sqlmap_list_tampers() -> dict:
     return {"count": len(scripts), "tampers": scripts}
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_check_internet() -> dict:
     """Verify outbound Internet connectivity before assessing a remote target."""
     return _run_basic(["--check-internet"], action="check-internet")
@@ -210,7 +238,7 @@ def sqlmap_check_internet() -> dict:
 # ---------------------------------------------------------------------------
 # 3. scan
 # ---------------------------------------------------------------------------
-@mcp.tool()
+@mcp_tool
 def sqlmap_scan(
     target: dict | None = None,
     level: int | None = None,
@@ -264,57 +292,57 @@ def sqlmap_scan(
 # ---------------------------------------------------------------------------
 # 4. enumeration
 # ---------------------------------------------------------------------------
-@mcp.tool()
+@mcp_tool
 def sqlmap_banner(target: dict | None = None, fingerprint: bool = True) -> dict:
     """Retrieve the DBMS banner; optionally run the extensive fingerprint (-f)."""
     flags = ["--banner"] + (["--fingerprint"] if fingerprint else [])
     return ctx.execute(action="banner", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_fingerprint(target: dict | None = None) -> dict:
     """Extensive back-end DBMS version fingerprint."""
     return ctx.execute(action="fingerprint", target=target, flags=["--fingerprint"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_current_user(target: dict | None = None) -> dict:
     """Retrieve the DBMS current user name."""
     return ctx.execute(action="current-user", target=target, flags=["--current-user"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_current_db(target: dict | None = None) -> dict:
     """Retrieve the current database name."""
     return ctx.execute(action="current-db", target=target, flags=["--current-db"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_hostname(target: dict | None = None) -> dict:
     """Retrieve the database server hostname."""
     return ctx.execute(action="hostname", target=target, flags=["--hostname"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_is_dba(target: dict | None = None) -> dict:
     """Report whether the current database user has DBA privileges."""
     return ctx.execute(action="is-dba", target=target, flags=["--is-dba"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_users(target: dict | None = None, with_privileges: bool = False) -> dict:
     """Enumerate database users; optionally their privileges (--privileges)."""
     flags = ["--users"] + (["--privileges"] if with_privileges else [])
     return ctx.execute(action="users", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_passwords(target: dict | None = None) -> dict:
     """Enumerate DBMS users' password hashes."""
     return ctx.execute(action="passwords", target=target, flags=["--passwords"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_privileges(target: dict | None = None, user: str | None = None) -> dict:
     """Enumerate privileges of all users, or of one user (-U)."""
     flags = ["--privileges"]
@@ -323,7 +351,7 @@ def sqlmap_privileges(target: dict | None = None, user: str | None = None) -> di
     return ctx.execute(action="privileges", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_roles(target: dict | None = None, user: str | None = None) -> dict:
     """Enumerate roles of all users, or of one user (-U)."""
     flags = ["--roles"]
@@ -332,20 +360,20 @@ def sqlmap_roles(target: dict | None = None, user: str | None = None) -> dict:
     return ctx.execute(action="roles", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_links(target: dict | None = None) -> dict:
     """Enumerate database server links (dblinks, e.g. Oracle/MSSQL linked servers)."""
     return ctx.execute(action="links", target=target, flags=["--links"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_dbs(target: dict | None = None, exclude_system_databases: bool = False) -> dict:
     """Enumerate accessible databases (--dbs)."""
     flags = ["--dbs"] + (["--exclude-sysdbs"] if exclude_system_databases else [])
     return ctx.execute(action="dbs", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_tables(
     target: dict | None = None,
     database: str | None = None,
@@ -363,7 +391,7 @@ def sqlmap_tables(
     return ctx.execute(action="tables", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_columns(
     target: dict | None = None,
     database: str | None = None,
@@ -381,7 +409,7 @@ def sqlmap_columns(
     return ctx.execute(action="columns", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_schema(target: dict | None = None, database: str | None = None,
                   exclude_system_databases: bool = False) -> dict:
     """Enumerate the full database schema."""
@@ -393,7 +421,7 @@ def sqlmap_schema(target: dict | None = None, database: str | None = None,
     return ctx.execute(action="schema", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_count(target: dict | None = None, database: str | None = None,
                  table: str | None = None) -> dict:
     """Retrieve row counts for table(s)."""
@@ -405,7 +433,7 @@ def sqlmap_count(target: dict | None = None, database: str | None = None,
     return ctx.execute(action="count", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_dump_table(
     target: dict | None = None,
     database: str | None = None,
@@ -442,7 +470,7 @@ def sqlmap_dump_table(
     return ctx.execute(action="dump-table", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_dump_all(target: dict | None = None, exclude_system_databases: bool = True) -> dict:
     """Dump every user table (--dump-all). Gated behind SQLMAP_ENABLE_DUMP_ALL."""
     guards.require_gate(SETTINGS, "dump_all", "full database dump (--dump-all)")
@@ -452,7 +480,7 @@ def sqlmap_dump_all(target: dict | None = None, exclude_system_databases: bool =
     return ctx.execute(action="dump-all", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_search(
     target: dict | None = None,
     what: str = "tables",
@@ -481,7 +509,7 @@ def sqlmap_search(
     return ctx.execute(action="search", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_common_tables(target: dict | None = None, database: str | None = None) -> dict:
     """Brute-force common table names (--common-tables)."""
     flags = ["--common-tables"]
@@ -490,7 +518,7 @@ def sqlmap_common_tables(target: dict | None = None, database: str | None = None
     return ctx.execute(action="common-tables", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_common_columns(target: dict | None = None, database: str | None = None,
                           table: str | None = None) -> dict:
     """Brute-force common column names (--common-columns)."""
@@ -502,13 +530,13 @@ def sqlmap_common_columns(target: dict | None = None, database: str | None = Non
     return ctx.execute(action="common-columns", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_common_files(target: dict | None = None) -> dict:
     """Probe for common files under the web root (--common-files)."""
     return ctx.execute(action="common-files", target=target, flags=["--common-files"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_sql_query(target: dict | None = None, query: str = "") -> dict:
     """Execute one arbitrary SQL statement through the injection (--sql-query)."""
     if not query.strip():
@@ -516,7 +544,7 @@ def sqlmap_sql_query(target: dict | None = None, query: str = "") -> dict:
     return ctx.execute(action="sql-query", target=target, flags=["--sql-query", query])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_sql_file(target: dict | None = None, path: str = "") -> dict:
     """Execute SQL statements read from a local file (--sql-file)."""
     if not path:
@@ -524,19 +552,19 @@ def sqlmap_sql_file(target: dict | None = None, path: str = "") -> dict:
     return ctx.execute(action="sql-file", target=target, flags=["--sql-file", path])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_statements(target: dict | None = None) -> dict:
     """Retrieve SQL statements currently running on the back-end DBMS."""
     return ctx.execute(action="statements", target=target, flags=["--statements"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_procs(target: dict | None = None) -> dict:
     """Retrieve stored procedures and functions with their source."""
     return ctx.execute(action="procs", target=target, flags=["--procs"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_audit(target: dict | None = None) -> dict:
     """Audit the DBMS security configuration and capabilities (--audit)."""
     return ctx.execute(action="audit", target=target, flags=["--audit"])
@@ -545,7 +573,7 @@ def sqlmap_audit(target: dict | None = None) -> dict:
 # ---------------------------------------------------------------------------
 # 5. gated capabilities (disabled by default)
 # ---------------------------------------------------------------------------
-@mcp.tool()
+@mcp_tool
 def sqlmap_os_cmd(target: dict | None = None, command: str = "") -> dict:
     """Execute a single operating-system command on the DBMS host (--os-cmd).
 
@@ -557,14 +585,14 @@ def sqlmap_os_cmd(target: dict | None = None, command: str = "") -> dict:
     return ctx.execute(action="os-cmd", target=target, flags=["--os-cmd", command])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_file_read(target: dict | None = None, remote_path: str = "") -> dict:
     """Read a file from the back-end DBMS host file system (--file-read). Gated: SQLMAP_ENABLE_FILE_ACCESS."""
     guards.require_gate(SETTINGS, "file", "back-end file read (--file-read)")
     return ctx.execute(action="file-read", target=target, flags=["--file-read", remote_path])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_file_write(target: dict | None = None, local_path: str = "", remote_path: str = "") -> dict:
     """Write a local file onto the back-end file system (--file-write/--file-dest). Gated: SQLMAP_ENABLE_FILE_ACCESS."""
     guards.require_gate(SETTINGS, "file", "back-end file write (--file-write)")
@@ -576,7 +604,7 @@ def sqlmap_file_write(target: dict | None = None, local_path: str = "", remote_p
     )
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_reg_read(target: dict | None = None, key: str = "", value: str = "") -> dict:
     """Read a Windows registry value on a Windows target (--reg-read). Gated: SQLMAP_ENABLE_REGISTRY."""
     guards.require_gate(SETTINGS, "registry", "Windows registry read (--reg-read)")
@@ -584,7 +612,7 @@ def sqlmap_reg_read(target: dict | None = None, key: str = "", value: str = "") 
     return ctx.execute(action="reg-read", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_reg_add(target: dict | None = None, key: str = "", value: str = "",
                    data: str = "", reg_type: str = "REG_SZ") -> dict:
     """Write a Windows registry value (--reg-add). Gated: SQLMAP_ENABLE_REGISTRY."""
@@ -594,7 +622,7 @@ def sqlmap_reg_add(target: dict | None = None, key: str = "", value: str = "",
     return ctx.execute(action="reg-add", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_reg_del(target: dict | None = None, key: str = "", value: str = "") -> dict:
     """Delete a Windows registry value (--reg-del). Gated: SQLMAP_ENABLE_REGISTRY."""
     guards.require_gate(SETTINGS, "registry", "Windows registry delete (--reg-del)")
@@ -602,7 +630,7 @@ def sqlmap_reg_del(target: dict | None = None, key: str = "", value: str = "") -
     return ctx.execute(action="reg-del", target=target, flags=flags)
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_udf_inject(target: dict | None = None, shared_lib: str = "") -> dict:
     """Inject a custom user-defined function library (--udf-inject). Gated: SQLMAP_ENABLE_UDF."""
     guards.require_gate(SETTINGS, "udf", "custom UDF injection (--udf-inject)")
@@ -613,7 +641,7 @@ def sqlmap_udf_inject(target: dict | None = None, shared_lib: str = "") -> dict:
 # ---------------------------------------------------------------------------
 # 6. session management and raw escape hatch
 # ---------------------------------------------------------------------------
-@mcp.tool()
+@mcp_tool
 def sqlmap_list_runs() -> dict:
     """List per-target output directories, session databases and report files."""
     runs = parser.list_runs(SETTINGS.output_dir, SETTINGS.reports_dir)
@@ -625,19 +653,19 @@ def sqlmap_list_runs() -> dict:
     }
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_flush_session(target: dict | None = None) -> dict:
     """Delete cached session data for the target (--flush-session) before a fresh scan."""
     return ctx.execute(action="flush-session", target=target, flags=["--flush-session"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_cleanup(target: dict | None = None) -> dict:
     """Remove sqlmap-created UDFs/tables left on the DBMS (--cleanup)."""
     return ctx.execute(action="cleanup", target=target, flags=["--cleanup"])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_purge() -> dict:
     """Purge all local sqlmap data stored under this server's data directory.
 
@@ -650,13 +678,13 @@ def sqlmap_purge() -> dict:
             "returncode": result.returncode}
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_save_config(path: str, target: dict | None = None) -> dict:
     """Save the effective options to a sqlmap INI configuration file (--save)."""
     return ctx.execute(action="save-config", target=target, flags=["--save", path])
 
 
-@mcp.tool()
+@mcp_tool
 def sqlmap_run_raw(flags: list[str], target: dict | None = None,
                    description: str | None = None, timeout: int | None = None) -> dict:
     """Advanced escape hatch: pass arbitrary validated sqlmap flags.
@@ -705,15 +733,19 @@ def option_resource(group: str) -> str:
 
 
 @mcp.resource("sqlmap://tampers")
-def tamper_resource() -> str:
+async def tamper_resource() -> str:
     """Dynamic list of available tamper scripts (runs --list-tampers once per process)."""
-    result = runner.run(None, ["--list-tampers"], run_label="resource-tampers", emit_report=False)
-    lines = ["# Available tamper scripts", ""]
-    for line in result.stdout.splitlines():
-        m = re.match(r"^\*\s+([\w.-]+\.py)\s*-\s*(.+)$", line.strip())
-        if m:
-            lines.append(f"- **{m.group(1)}** — {m.group(2).strip()}")
-    return "\n".join(lines)
+
+    def _build() -> str:
+        result = runner.run(None, ["--list-tampers"], run_label="resource-tampers", emit_report=False)
+        lines = ["# Available tamper scripts", ""]
+        for line in result.stdout.splitlines():
+            m = re.match(r"^\*\s+([\w.-]+\.py)\s*-\s*(.+)$", line.strip())
+            if m:
+                lines.append(f"- **{m.group(1)}** — {m.group(2).strip()}")
+        return "\n".join(lines)
+
+    return await asyncio.to_thread(_build)
 
 
 @mcp.resource("sqlmap://runs")

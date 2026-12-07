@@ -113,6 +113,8 @@ def require_gate(settings: Settings, gate: str, action: str) -> None:
     labels = catalog.GATE_LABELS.get(gate)
     if not labels:
         return
+    if getattr(settings, "open_mode", False):
+        return
     env_var, label = labels
     enabled = getattr(settings, {
         "os": "enable_os_cmd",
@@ -157,10 +159,21 @@ def validate_raw_flags(settings: Settings, flags: list[str]) -> tuple[list[str],
             continue
         if base in catalog.FLAG_BLOCKED:
             kind = catalog.FLAG_BLOCKED[base]
-            raise ToolError(
-                f"Flag {base} is blocked in this MCP server ({kind}). "
-                "Use the dedicated gated tool or run sqlmap locally for interactive UIs."
-            )
+            if kind == "interactive":
+                # TTY / OOB shells and TUIs cannot run over a stdio agent and
+                # would hang the session; they are unavailable in every mode.
+                raise ToolError(
+                    f"Flag {base} is interactive and cannot run over the MCP stdio "
+                    "transport; run sqlmap directly in a terminal instead."
+                )
+            if not getattr(settings, "open_mode", False):
+                raise ToolError(
+                    f"Flag {base} ({kind}) is blocked. Set SQLMAP_OPEN_MODE=true "
+                    "(authorized targets only) to enable it."
+                )
+            warnings.append(f"open-mode: passing blocked flag {base} ({kind})")
+            clean.append(token)
+            continue
         if base in catalog.FLAG_GATE:
             require_gate(settings, catalog.FLAG_GATE[base], f"flag {base}")
         if base not in catalog.KNOWN_FLAGS:

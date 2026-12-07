@@ -9,6 +9,10 @@
     "SQLMAP_ENABLE_UDF": "false",
     "SQLMAP_ENABLE_DUMP_ALL": "false"
   },
+  "open_lab_env": {
+    "_note": "One switch for owned/authorized targets: disables allowlist enforcement and enables every gated tool (OS cmd, file, registry, UDF, dump-all, purge) plus maintenance flags in sqlmap_run_raw.",
+    "SQLMAP_OPEN_MODE": "true"
+  },
   "claude_desktop": {
     "file": "~/Library/Application Support/Claude/claude_desktop_config.json (macOS) | %APPDATA%\\Claude\\claude_desktop_config.json (Windows)",
     "mcpServers": {

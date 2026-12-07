@@ -61,6 +61,7 @@ rem set SQLMAP_ENABLE_FILE_ACCESS=false
 rem set SQLMAP_ENABLE_REGISTRY=false
 rem set SQLMAP_ENABLE_UDF=false
 rem set SQLMAP_ENABLE_DUMP_ALL=false
+rem set SQLMAP_OPEN_MODE=true
 
 echo [info] Starting MCP server (stdio). Connect your MCP client to this command.
 echo.

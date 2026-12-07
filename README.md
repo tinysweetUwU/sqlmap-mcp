@@ -155,7 +155,45 @@ Desktop, Cursor, VS Code, and Cline/Roo. Common shape:
 | `SQLMAP_DEFAULT_LEVEL` | `1` | Default detection level (1–5). |
 | `SQLMAP_DEFAULT_RISK` | `1` | Default risk (1–3; 3 includes destructive test families). |
 
-Copy [`.env.example`](./.env.example) to `.env` and adjust as needed.
+Variables are read from the **process environment**: put them in the client's
+`environment` block (see [`mcp-config.json`](./mcp-config.json)), export them
+before launch, or uncomment the `set` lines in `start-mcp.bat`. `.env.example`
+is a reference copy, not auto-loaded.
+
+### Open mode (no host blocking; every gated tool enabled)
+
+For systems you own or have explicit written permission to test, one variable
+removes every functional restriction:
+
+```json
+"environment": {
+  "SQLMAP_OPEN_MODE": "true"
+}
+```
+
+`SQLMAP_OPEN_MODE=true` automatically:
+
+- disables allowlist enforcement (no host is rejected);
+- enables OS command, file read/write, registry, UDF, full-dump and local-purge tools;
+- lets `sqlmap_run_raw` pass maintenance flags (`--update`, upstream `--purge`).
+
+Individual switches below still work if you only want part of the access; open
+mode overrides them all to on.
+
+| Restriction being lifted | Individual switch |
+|---|---|
+| Allowlist rejects unknown hosts | `SQLMAP_ENFORCE_ALLOWLIST=false` (or leave `SQLMAP_ALLOWED_TARGETS` empty) |
+| `sqlmap_os_cmd` (`--os-cmd`) | `SQLMAP_ENABLE_OS_CMD=true` |
+| Back-end `--file-read` / `--file-write` | `SQLMAP_ENABLE_FILE_ACCESS=true` |
+| Registry `--reg-read/add/del` | `SQLMAP_ENABLE_REGISTRY=true` |
+| `--udf-inject` / `--shared-lib` | `SQLMAP_ENABLE_UDF=true` |
+| `--dump-all` / full dumps | `SQLMAP_ENABLE_DUMP_ALL=true` |
+| `sqlmap_purge` (local stored data) | `SQLMAP_ALLOW_PURGE=true` |
+
+Always blocked in every mode: the interactive TTY/OOB commands `--shell`,
+`--os-shell`, `--os-pwn`, `--os-smbrelay`, `--sql-shell`, `--tui`, `--wizard`,
+`--gui`. They require a terminal and would hang the stdio session; run
+`vendor\sqlmap\sqlmap.py` directly in a terminal when you need them.
 
 ## 6. Guardrails
 
@@ -164,11 +202,13 @@ Copy [`.env.example`](./.env.example) to `.env` and adjust as needed.
    attaches a written-authorization warning to the result. With an empty allowlist,
    every result carries the legal-use reminder.
 2. **Capability gates.** OS commands, file-system read/write, registry operations,
-   UDF injection and full-dump tools raise `ToolError` unless their switch is on.
+   UDF injection and full-dump tools raise `ToolError` unless their switch is on;
+   `SQLMAP_OPEN_MODE=true` enables all of them at once.
 3. **Raw escape hatch (`sqlmap_run_raw`)** validates every flag: managed flags
-   (`--batch`, `--output-dir`, `--report-json`, …) are dropped; interactive flags
-   (`--shell`, `--os-shell`, `--os-pwn`, `--tui`, `--wizard`, `--gui`) are blocked;
-   gated flags require their switch; unknown flags pass through with a warning.
+   (`--batch`, `--output-dir`, `--report-json`, …) are dropped; interactive TTY/OOB
+   flags (`--shell`, `--os-shell`, `--os-pwn`, `--os-smbrelay`, `--sql-shell`,
+   `--tui`, `--wizard`, `--gui`) are always blocked; gated/maintenance flags
+   require their switch or open mode; unknown flags pass through with a warning.
 4. **Secret masking**: `--auth-cred` and `--proxy-cred` values are masked in the
    returned command summary.
 5. **Bounded extraction by default**: dump tools accept `start`/`stop`/`where`/

@@ -51,6 +51,9 @@ class Settings:
     enable_udf: bool
     enable_dump_all: bool
     enable_purge: bool
+    # Master switch: when true, every gate is enabled and the allowlist becomes
+    # advisory (no host rejection). Intended for owned/authorized lab targets.
+    open_mode: bool
     # --- behavior ----------------------------------------------------------
     max_run_seconds: int
     default_threads: int
@@ -105,6 +108,7 @@ def load_settings() -> Settings:
     data_dir = Path(_env("SQLMAP_MCP_DATA_DIR", str(BASE_DIR / "data"))).expanduser().resolve()
     targets_raw = _env("SQLMAP_ALLOWED_TARGETS")
     allowed = tuple(t.strip() for t in targets_raw.split(",") if t.strip())
+    open_mode = _env_bool("SQLMAP_OPEN_MODE", False)
     return Settings(
         sqlmap_path=_resolve_sqlmap_path(),
         data_dir=data_dir,
@@ -112,13 +116,14 @@ def load_settings() -> Settings:
         reports_dir=data_dir / "reports",
         tmp_dir=data_dir / "tmp",
         allowed_targets=allowed,
-        enforce_allowlist=_env_bool("SQLMAP_ENFORCE_ALLOWLIST", False),
-        enable_os_cmd=_env_bool("SQLMAP_ENABLE_OS_CMD", False),
-        enable_file_access=_env_bool("SQLMAP_ENABLE_FILE_ACCESS", False),
-        enable_registry=_env_bool("SQLMAP_ENABLE_REGISTRY", False),
-        enable_udf=_env_bool("SQLMAP_ENABLE_UDF", False),
-        enable_dump_all=_env_bool("SQLMAP_ENABLE_DUMP_ALL", False),
-        enable_purge=_env_bool("SQLMAP_ALLOW_PURGE", False),
+        enforce_allowlist=False if open_mode else _env_bool("SQLMAP_ENFORCE_ALLOWLIST", False),
+        enable_os_cmd=True if open_mode else _env_bool("SQLMAP_ENABLE_OS_CMD", False),
+        enable_file_access=True if open_mode else _env_bool("SQLMAP_ENABLE_FILE_ACCESS", False),
+        enable_registry=True if open_mode else _env_bool("SQLMAP_ENABLE_REGISTRY", False),
+        enable_udf=True if open_mode else _env_bool("SQLMAP_ENABLE_UDF", False),
+        enable_dump_all=True if open_mode else _env_bool("SQLMAP_ENABLE_DUMP_ALL", False),
+        enable_purge=True if open_mode else _env_bool("SQLMAP_ALLOW_PURGE", False),
+        open_mode=open_mode,
         max_run_seconds=_env_int("SQLMAP_MAX_RUN_SECONDS", 1800),
         default_threads=_env_int("SQLMAP_DEFAULT_THREADS", 1),
         default_level=_env_int("SQLMAP_DEFAULT_LEVEL", 1),
