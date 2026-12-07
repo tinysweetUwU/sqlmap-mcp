@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sqlmap-mcp"
+version = "1.0.0"
+description = "Model Context Protocol (MCP) server exposing the full sqlmap feature set to AI agents (scan, fingerprint, enumeration, dump, SQL queries, gated OS/file/registry access)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastmcp==2.14.7",
+    "mcp==1.30.0",
+]
+
+[project.scripts]
+sqlmap-mcp = "server.app:run"
+
+[tool.setuptools]
+packages = ["server"]
+
+[tool.setuptools.package-data]
+server = ["py.typed"]

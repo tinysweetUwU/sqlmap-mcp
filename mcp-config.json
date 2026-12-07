@@ -1,0 +1,99 @@
+{
+  "_comment": "Copy the block for your client. Replace cwd with the absolute path to this folder. Windows: use 'python' and backslash paths in args/cwd as appropriate.",
+  "shared_env": {
+    "SQLMAP_ALLOWED_TARGETS": "staging.example.com,127.0.0.1,localhost",
+    "SQLMAP_ENFORCE_ALLOWLIST": "true",
+    "SQLMAP_ENABLE_OS_CMD": "false",
+    "SQLMAP_ENABLE_FILE_ACCESS": "false",
+    "SQLMAP_ENABLE_REGISTRY": "false",
+    "SQLMAP_ENABLE_UDF": "false",
+    "SQLMAP_ENABLE_DUMP_ALL": "false"
+  },
+  "claude_desktop": {
+    "file": "~/Library/Application Support/Claude/claude_desktop_config.json (macOS) | %APPDATA%\\Claude\\claude_desktop_config.json (Windows)",
+    "mcpServers": {
+      "sqlmap": {
+        "command": "python3",
+        "args": ["-m", "server"],
+        "cwd": "/absolute/path/to/sqlmap-mcp",
+        "env": {
+          "SQLMAP_ALLOWED_TARGETS": "staging.example.com,127.0.0.1,localhost",
+          "SQLMAP_ENFORCE_ALLOWLIST": "true"
+        }
+      }
+    }
+  },
+  "cursor": {
+    "file": ".cursor/mcp.json (project root)",
+    "mcpServers": {
+      "sqlmap": {
+        "command": "python3",
+        "args": ["-m", "server"],
+        "cwd": "/absolute/path/to/sqlmap-mcp",
+        "env": {
+          "SQLMAP_ALLOWED_TARGETS": "staging.example.com,127.0.0.1,localhost"
+        }
+      }
+    }
+  },
+  "vscode": {
+    "file": ".vscode/mcp.json",
+    "servers": {
+      "sqlmap": {
+        "type": "stdio",
+        "command": "python3",
+        "args": ["-m", "server"],
+        "cwd": "/absolute/path/to/sqlmap-mcp",
+        "env": {
+          "SQLMAP_ALLOWED_TARGETS": "staging.example.com,127.0.0.1,localhost"
+        }
+      }
+    }
+  },
+  "cline_roo": {
+    "file": "Cline/Roo Code MCP settings -> Add Local Server (stdio)",
+    "mcpServers": {
+      "sqlmap": {
+        "command": "python3",
+        "args": ["-m", "server"],
+        "cwd": "/absolute/path/to/sqlmap-mcp",
+        "env": {
+          "SQLMAP_ALLOWED_TARGETS": "staging.example.com,127.0.0.1,localhost"
+        }
+      }
+    }
+  },
+  "opencode": {
+    "file": "opencode.json / opencode.jsonc -> top-level \"mcp\" object",
+    "_note": "timeout is in milliseconds; sqlmap scans routinely take minutes, so do not use the 120 s default. Use the .venv interpreter created by start-mcp.bat. Do NOT point command at start-mcp.bat (console text would corrupt the stdio stream).",
+    "mcp": {
+      "sqlmap": {
+        "type": "local",
+        "command": ["C:\\Users\\You\\Documents\\sqlmap-mcp\\.venv\\Scripts\\python.exe", "-m", "server"],
+        "cwd": "C:\\Users\\You\\Documents\\sqlmap-mcp",
+        "environment": {
+          "SQLMAP_ALLOWED_TARGETS": "staging.example.com,127.0.0.1,localhost",
+          "SQLMAP_ENFORCE_ALLOWLIST": "true",
+          "SQLMAP_ENABLE_OS_CMD": "false",
+          "SQLMAP_ENABLE_FILE_ACCESS": "false",
+          "SQLMAP_ENABLE_REGISTRY": "false",
+          "SQLMAP_ENABLE_UDF": "false",
+          "SQLMAP_ENABLE_DUMP_ALL": "false",
+          "SQLMAP_DEFAULT_THREADS": "3",
+          "SQLMAP_MAX_RUN_SECONDS": "900",
+          "FASTMCP_SHOW_CLI_BANNER": "false",
+          "FASTMCP_CHECK_FOR_UPDATES": "off"
+        },
+        "enabled": true,
+        "timeout": 900000
+      }
+    }
+  },
+  "remote_python": {
+    "_note": "If python3 is not on PATH, point command at the venv interpreter: .venv/bin/python (Linux/macOS) or .venv\\Scripts\\python.exe (Windows).",
+    "command_example": {
+      "command": "/absolute/path/to/sqlmap-mcp/.venv/bin/python",
+      "args": ["-m", "server"]
+    }
+  }
+}
